@@ -117,6 +117,8 @@ These talk to the game's server for your account.
 - **`level-search.mjs`:** finds published levels the game's browser can't filter for. It lists levels the way the
   browser does, downloads them once (cached), and counts triggers, shapes and art the way the editor does. It also
   searches an offline SQLite archive with `--sqlite FILE`, and counts local files with `--analyze`.
+- **`archive-stats.mjs`:** level creation and play counts by month from the same offline archive: how many ids were
+  used (every level saved, deleted ones too), how many levels survive, and their plays. No network.
 
 ## Test harnesses
 

@@ -63,6 +63,38 @@ than the usual few percent. `save-level.mjs --zopfli` and `--ect` use them. Maki
   away after deleting that earlier level (2026-10-30).
 - The description (`user_comment`) is public once the level is published.
 
+## Browsing and searching levels
+
+The level browser lists levels with form POSTs to `get_level.hw` (`tools/game-mod/tools/level-search.mjs` makes the
+same requests). Each answers XML: one `<lv>` per level with the attributes `id`, `ln` (name), `un` / `ui` (author name
+and user id), `dp` (publish date, `YYYY-MM-DD`), `rg` (rating), `vs` (votes), `ps` (plays) and `pc` (forced character),
+and the description in a CDATA section.
+
+| action | other fields | what it lists |
+|---|---|---|
+| `get_all` | `sortby`, `uploaded`, `page` | every published level |
+| `search_by_name` | `sterm`, `sortby`, `uploaded`, `page` | levels whose name **starts with** `sterm` |
+| `search_by_user` | `sterm`, `sortby`, `uploaded`, `page` | levels whose author name starts with `sterm` |
+| `get_pub_by_user` | `user_id`, `sortby`, `uploaded`, `page` | one account's published levels |
+| `get_featured` | | the featured list |
+
+- `sortby` is `newest`, `oldest`, `plays` or `rating`; `uploaded` is `today`, `week`, `month` or `anytime`. Sorting by
+  rating only ranks levels with about 60 votes or more.
+- A page holds up to 500 levels; `page` counts from 1, and a page with fewer than 500 is the last.
+- `sterm` matches the start of the **whole name**, not of any word in it, and needs **at least 4 characters**. The game
+  trims the term and refuses a shorter one (`must be between 4 and … characters`), and the server answers a shorter
+  term with no levels, so a one-, two- or three-letter prefix can't be listed at all.
+- Encode a space in `sterm` as `+`: with `%20` the name and author searches find nothing.
+- Level ids are handed out in order when a level is first **saved**, one at a time, and an id isn't reused. A level
+  can be published long after it was saved (a level with an id from 2013 was published in 2026), and a saved level
+  that is never published or is deleted leaves a gap: about half of all ids up to 2018 have no published level.
+- The game signs every `.hw` request with an `X-HW-ApCh` header (its dependencies script computes it from the method,
+  the path and the body; in builds since at least 2026-11-30). Requests without it worked until at least 2026-11-17; by
+  2026-12-06 the server answered list requests without it with an empty 200, while the game in a browser still listed
+  levels. The tools here don't send it, so their requests to the server get empty answers too.
+- `get_record` takes `level_id` and `ip_tracking`. The game sends an `ip_tracking` ending in an odd digit when it counts
+  a play and an even one when it doesn't.
+
 ## The request quota
 
 The server blocks an IP address for 24 hours (HTTP 429) after roughly 500 requests in a day, and a request sent during
