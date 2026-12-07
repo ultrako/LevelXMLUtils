@@ -15,6 +15,8 @@
 //
 // List (one of; default --sort rating --uploaded week):
 //   --sort newest|oldest|plays|rating  --uploaded today|week|month|anytime  --pages N (500 levels a page, default 1)
+//   --asof YYYY-MM-DD  end --uploaded's window on this day instead of today: --uploaded today --asof 2015-06-01 lists the
+//                     levels published on 2015-06-01, --uploaded week the 7 days ending on it
 //   --search NAME     levels whose NAME STARTS with this (the server matches the start of the whole name, not words)
 //   --author NAME     levels by this author          --featured   the featured list
 //   --authors "A,B,C"  every level by these authors (one list request each, cached a day)    --since YYYY-MM-DD  only newer levels
@@ -48,6 +50,7 @@ import { createDecipheriv, createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { guard, noteResponse, QuotaError, describe, status, DEFAULT_BUDGET } from './hw-quota.mjs';
+import { apCh } from './hw-sign.mjs';
 
 const argv = process.argv.slice(2);
 const flags = { exclude: [], excludeName: [], analyze: [] };
@@ -69,6 +72,7 @@ if (!flags.analyze.length && !process.execArgv.includes('--openssl-legacy-provid
 }
 
 const SITE = 'https://totaljerkface.com';
+if (flags.asof && !/^\d{4}-\d{2}-\d{2}$/.test(flags.asof)) { console.error('--asof takes a date, YYYY-MM-DD'); process.exit(2); }
 const cacheDir = flags.cache ?? path.join(os.homedir(), '.cache', 'hw-levels');
 const wait = Number(flags.wait ?? 4) * 1000;
 const budget = Number(flags['daily-budget'] ?? DEFAULT_BUDGET);
@@ -151,7 +155,8 @@ function post(endpoint, body, binary = false) {
     const buf = Buffer.from(body);
     const req = https.request(`${SITE}/${endpoint}`, {
       method: 'POST', timeout: 120000,
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, origin: SITE, referer: `${SITE}/happy_wheels.tjf`, 'user-agent': 'hw-level-search (a personal level finder; one request at a time)' },
+      // Signed as a logged-out player (user -1): the server answers an unsigned request with an empty 200 (hw-sign.mjs).
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, 'x-hw-apch': apCh('POST', `/${endpoint}`, body), origin: SITE, referer: `${SITE}/happy_wheels.tjf`, 'user-agent': 'hw-level-search (a personal level finder; one request at a time)' },
     }, (res) => {
       const chunks = []; res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -216,7 +221,7 @@ async function listLevels() {
     let body;
     if (flags.search) body = `action=search_by_name&sterm=${field(flags.search)}&page=${page}&sortby=${sort}`;
     else if (flags.author) body = `action=search_by_user&sterm=${field(flags.author)}&page=${page}&sortby=${sort}`;
-    else body = `action=get_all&page=${page}&sortby=${sort}&uploaded=${flags.uploaded ?? 'week'}`;
+    else body = `action=get_all&page=${page}&sortby=${sort}&uploaded=${flags.uploaded ?? 'week'}${flags.asof ? `&asof=${flags.asof}` : ''}`;
     const { text, cached } = await listPage(body);
     const got = parseList(text);
     levels.push(...got);
