@@ -72,7 +72,7 @@ and the description in a CDATA section.
 
 | action | other fields | what it lists |
 |---|---|---|
-| `get_all` | `sortby`, `uploaded`, `page` | every published level |
+| `get_all` | `sortby`, `uploaded`, `asof`, `page` | every published level |
 | `search_by_name` | `sterm`, `sortby`, `uploaded`, `page` | levels whose name **starts with** `sterm` |
 | `search_by_user` | `sterm`, `sortby`, `uploaded`, `page` | levels whose author name starts with `sterm` |
 | `get_pub_by_user` | `user_id`, `sortby`, `uploaded`, `page` | one account's published levels |
@@ -88,10 +88,18 @@ and the description in a CDATA section.
 - Level ids are handed out in order when a level is first **saved**, one at a time, and an id isn't reused. A level
   can be published long after it was saved (a level with an id from 2013 was published in 2026), and a saved level
   that is never published or is deleted leaves a gap: about half of all ids up to 2018 have no published level.
-- The game signs every `.hw` request with an `X-HW-ApCh` header (its dependencies script computes it from the method,
-  the path and the body; in builds since at least 2026-11-30). Requests without it worked until at least 2026-11-17; by
-  2026-12-06 the server answered list requests without it with an empty 200, while the game in a browser still listed
-  levels. The tools here don't send it, so their requests to the server get empty answers too.
+- `asof` (`YYYY-MM-DD`, `get_all` only) ends the `uploaded` window on that day instead of today: `uploaded=today`
+  with `asof=2015-06-01` lists the levels published on 2015-06-01, `week` the 7 days ending on it. It reaches back
+  years (tested to 2015 on 2026-12-06), so sampling past days needs no offline archive. The game's own browser doesn't
+  send it yet; it only reports it in its telemetry. `level-search.mjs --asof` sends it.
+- Every request to a `.hw` path needs an `X-HW-ApCh` header. Without it the server answers an empty 200, not an error
+  (since about 2026-11-30; requests without it worked until at least 2026-11-17). The header is
+  `<time>.<user>.<nonce>.<md5>`: `time` is `Date.now()` in milliseconds, `user` the logged-in user id or `-1`, `nonce`
+  16 random bytes in hex, and `md5` the hex MD5 of the UTF-8 text `method`, path (`/get_level.hw`), `time`, `user`,
+  `nonce`, the body (the query string for a GET) and a constant from the game script, joined with newlines. It is a
+  keyed hash, not a signature: the key ships in the game script, so it shows the request came from something that
+  read the script. `tools/game-mod/tools/hw-sign.mjs` builds it, and says where to find the key again if a game update
+  changes it.
 - `get_record` takes `level_id` and `ip_tracking`. The game sends an `ip_tracking` ending in an odd digit when it counts
   a play and an even one when it doesn't.
 

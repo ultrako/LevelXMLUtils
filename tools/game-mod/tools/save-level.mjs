@@ -43,6 +43,7 @@ import https from 'node:https';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { guard, noteResponse } from './hw-quota.mjs';
+import { apCh } from './hw-sign.mjs';
 
 if (!process.execArgv.includes('--openssl-legacy-provider')) {
   const r = spawnSync(process.execPath, ['--openssl-legacy-provider', ...process.argv.slice(1)], { stdio: 'inherit' });
@@ -71,6 +72,8 @@ if (!dryRun && (!cookie || !/^\d+$/.test(userId))) {
   process.exit(2);
 }
 const keyId = userId || '12345'; // dry runs use a made-up id
+// Every .hw request carries the game's signature, made with the logged-in user's id (hw-sign.mjs).
+const sign = (path, body) => apCh('POST', path, body, userId || -1);
 
 const key = Buffer.from('eatshit' + keyId);
 const iv = Buffer.from('abcd1234');
@@ -152,7 +155,7 @@ function post(text, timeoutMs) {
     const req = https.request(`${SITE}/set_level.hw`, {
       method: 'POST', timeout: timeoutMs,
       headers: {
-        'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length,
+        'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, 'x-hw-apch': sign('/set_level.hw', text),
         cookie, origin: SITE, referer: `${SITE}/happy_wheels.tjf`,
         'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
       },
@@ -181,7 +184,7 @@ function readBack(levelId) {
     const buf = Buffer.from(`level_id=${levelId}&action=get_record&ip_tracking=${1000 + Math.floor(Math.random() * 4500) * 2}`);
     const req = https.request(`${SITE}/get_level.hw`, {
       method: 'POST', timeout: 300000,
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, cookie, origin: SITE, referer: `${SITE}/happy_wheels.tjf`, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, 'x-hw-apch': sign('/get_level.hw', buf.toString('latin1')), cookie, origin: SITE, referer: `${SITE}/happy_wheels.tjf`, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0' },
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -216,7 +219,7 @@ function listLevels() {
   return new Promise((resolve) => {
     try { guard('save-level', 'get_cmb_by_user'); } catch (err) { return resolve({ error: err.message }); }
     const buf = Buffer.from('action=get_cmb_by_user');
-    const req = https.request(`${SITE}/get_level.hw`, { method: 'POST', timeout: 120000, headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, cookie, origin: SITE, referer: `${SITE}/happy_wheels.tjf` } }, (res) => {
+    const req = https.request(`${SITE}/get_level.hw`, { method: 'POST', timeout: 120000, headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': buf.length, 'x-hw-apch': sign('/get_level.hw', 'action=get_cmb_by_user'), cookie, origin: SITE, referer: `${SITE}/happy_wheels.tjf` } }, (res) => {
       const chunks = []; res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
