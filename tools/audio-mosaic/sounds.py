@@ -26,16 +26,34 @@ def get(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers=AGENT)).read()
 
 
+def sprite_map(script):
+    """The sprite map, JSON.parse('{"_":{"ArrowFire1":[0,293.4],...}}'). The outer key is minified ("_", later "p"),
+    so take the largest object in a JSON.parse literal whose values are all [start ms, length ms]."""
+    best = {}
+    for text in re.findall(r"""JSON\.parse\('(\{[^']*)'\)""", script):
+        try:
+            outer = json.loads(text)
+        except ValueError:
+            continue
+        for inner in outer.values() if isinstance(outer, dict) else ():
+            if (isinstance(inner, dict) and len(inner) > len(best)
+                    and all(isinstance(v, list) and len(v) == 2 for v in inner.values())):
+                best = inner
+    return best
+
+
 def parse(script):
-    # The sprite map: JSON.parse('{"_":{"ArrowFire1":[0,293.4],...}}') (more keys may follow "_")
-    m = re.search(r"""JSON\.parse\('(\{"_":\{.*?\}[^']*)'\)""", script)
-    if not m:
+    # The names of the game's fields change with its minifier (_sfxDictionary became $$T, _sfxLookup $$aan), so each
+    # piece is found by its shape and by what it points to, not by name.
+    spans = sprite_map(script)
+    if not spans:
         raise SystemExit("no audio sprite map in the script")
-    spans = json.loads(m.group(1))["_"]
-    names = dict(re.findall(r'_sfxDictionary\.set\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', script))
-    # the list is declared empty first and filled in later: the longest assignment is the real one
-    lists = [re.findall(r'"([^"]+)"', body) for body in re.findall(r"_sfxLookup\s*=\s*\[([^\]]*)\]", script)]
-    lookup = max(lists, key=len, default=[])
+    # the dictionary: <map>.set("arrow fire 1","ArrowFire1"), a display name to a file in the sprite map
+    names = {k: v for k, v in re.findall(r'\.set\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', script) if v in spans}
+    # the list, indexed by sound id: the longest flat array of names that are all in the dictionary (it is declared
+    # empty first and filled in later; the category lists nest it in [[...],...] and start with a category name)
+    lists = [re.findall(r'"([^"]+)"', body) for body in re.findall(r'=\s*\[("[^\[\]]*)\]', script)]
+    lookup = max((l for l in lists if l and all(n in names for n in l)), key=len, default=[])
     if not names or not lookup:
         raise SystemExit("no sound list in the script")
     src = re.search(r'"(assets-[^"/]+/audiosprite\.small\.ogg)"', script)
